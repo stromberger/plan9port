@@ -226,20 +226,29 @@ turns them off;
 .B -n
 turns them on and is the default.
 .PP
-In windows whose file name ends in a known suffix
-(such as
-.BR .c ,
-.BR .go ,
-.BR .rs ,
-.BR .py ,
-.BR .sh ,
-.BR .lean ),
-the language's keywords are drawn in bold.
-Only whole words are matched, so keywords in comments
-and strings are bold too.
+Windows whose file name ends in a known suffix are syntax highlighted:
+keywords in bold, comments in italic, and strings, numbers,
+constants, types and functions in color.
+C
+.RB ( .c ,
+.BR .h ),
+Rust, Go, Python and shell
+.RB ( .sh ,
+.BR .bash )
+are parsed with tree-sitter;
+files in other languages are not highlighted.
+Bold and italic come from the font's
+.B -Bold
+and
+.B -Italic
+faces when the font is served by
+.IR fontsrv (4)
+(for example
+.BR /mnt/font/Menlo-Regular/13a/font );
+otherwise only colors are used.
 The option
 .B -K
-turns this off.
+turns highlighting off.
 .SS "Directory context
 Each window's tag names a directory: explicitly if the window
 holds a directory; implicitly if it holds a regular file

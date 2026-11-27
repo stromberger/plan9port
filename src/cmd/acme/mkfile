@@ -3,6 +3,22 @@
 TARG=acme
 DIRS=mail
 
+TSOFILES=\
+	ts_lib.$O\
+
+OFILES=\
+	ts_lib.$O\
+	ts_c.$O\
+	ts_rust.$O\
+	ts_rust_scan.$O\
+	ts_go.$O\
+	ts_python.$O\
+	ts_python_scan.$O\
+	ts_bash.$O\
+	ts_bash_scan.$O\
+	ts_rocq.$O\
+	ts_queries.$O\
+
 OFILES=\
 	acme.$O\
 	addr.$O\
@@ -21,6 +37,8 @@ OFILES=\
 	rows.$O\
 	scrl.$O\
 	syntax.$O\
+	tsglue.$O\
+	$TSOFILES\
 	text.$O\
 	time.$O\
 	util.$O\
@@ -33,6 +51,14 @@ HFILES=dat.h\
 	fns.h\
 
 <$PLAN9/src/mkone
+
+# tree-sitter (ts/README): plain C11, built quietly
+TSCC=$CC -w -std=c11 -Its/lib/include
+
+ts_lib.$O:	ts/lib/src/lib.c
+	$TSCC -Its/lib/src -o $target ts/lib/src/lib.c
+
+tsglue.$O:	ts/lib/include/tree_sitter/api.h
 <$PLAN9/src/mkdirs
 
 edit.$O ecmd.$O elog.$O:	edit.h

@@ -78,7 +78,7 @@ textscrdraw(Text *t)
 /*flushimage(display, 1); // BUG? */
 	}
 	textdrawlinenums(t);
-	textdrawkeywords(t);
+	textrestyle(t);
 }
 
 void

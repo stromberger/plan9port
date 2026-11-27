@@ -196,6 +196,10 @@ textredraw(Text *t, Rectangle r, Font *f, Image *b, int odx)
 	Rectangle rr;
 
 	frinit(&t->fr, r, f, b, t->fr.cols);
+	if(t->what == Body){
+		t->fr.styles = textstyles(f);
+		t->fr.nstyles = NSTYLE;
+	}
 	rr = t->fr.r;
 	rr.min.x -= Scrollwid+Scrollgap+textgutterwid(t, f);	/* back fill to scroll bar */
 	if(!t->fr.noredraw)
@@ -220,7 +224,7 @@ textredraw(Text *t, Rectangle r, Font *f, Image *b, int odx)
 		textsetselect(t, t->q0, t->q1);
 	}
 	textdrawlinenums(t);
-	textdrawkeywords(t);
+	textrestyle(t);
 }
 
 int
@@ -527,7 +531,6 @@ textinsert(Text *t, uint q0, Rune *r, uint n, int tofile)
 		return;
 	if(q0 < t->lnq)
 		t->lnq = t->lnline = 0;
-	textsyntaxedit(t, q0, q0+n, TRUE);
 	if(tofile){
 		fileinsert(t->file, q0, r, n);
 		if(t->what == Body){
@@ -626,7 +629,6 @@ textdelete(Text *t, uint q0, uint q1, int tofile)
 		return;
 	if(q0 < t->lnq)
 		t->lnq = t->lnline = 0;
-	textsyntaxedit(t, q0, q1, FALSE);
 	if(tofile){
 		filedelete(t->file, q0, q1);
 		if(t->what == Body){
@@ -1212,6 +1214,9 @@ texttype(Text *t, Rune r)
 	}
 	if(rp != &r)
 		free(rp);
+	/* tree-sitter reads the file, so typing must not wait in the cache */
+	if(t->what==Body && t->w!=nil && tsactive(t->file))
+		wincommit(t->w, t);
 	textsetselect(t, t->q0+nr, t->q0+nr);
 	if(r=='\n' && t->w!=nil)
 		wincommit(t->w, t);
@@ -1344,7 +1349,7 @@ textselect(Text *t)
 	}else
 		clicktext = nil;
 	textsetselect(t, q0, q1);
-	textdrawkeywords(t);	/* frselect painted the swept text plain */
+	textrestyle(t);	/* skipped while frselect ran */
 	flushimage(display, 1);
 	state = None;	/* what we've done; undo when possible */
 	while(mouse->buttons){
@@ -1532,7 +1537,7 @@ textsetselect(Text *t, uint q0, uint q1)
     Return:
 	t->fr.p0 = p0;
 	t->fr.p1 = p1;
-	textdrawkeywords(t);	/* frdrawsel drew them plain */
+	textrestyle(t);	/* typing ends here */
 }
 
 /*
@@ -1642,7 +1647,6 @@ textselect23(Text *t, uint *q0, uint *q1, Image *high, int mask)
 
 	while(mousectl->m.buttons)
 		readmouse(mousectl);
-	textdrawkeywords(t);	/* xselect painted the swept text plain */
 	return buts;
 }
 
@@ -1948,5 +1952,6 @@ textreset(Text *t)
 	t->q0 = 0;
 	t->q1 = 0;
 	filereset(t->file);
+	tsreset(t->file);
 	bufreset(&t->file->b);
 }

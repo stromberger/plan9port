@@ -1,0 +1,14 @@
+Vendored tree-sitter runtime, for acme's syntax highlighting (../tsglue.c).
+
+lib/	tree-sitter v0.27.2 runtime (lib/include, lib/src; wasm-stdlib removed),
+	https://github.com/tree-sitter/tree-sitter, MIT licensed (lib/LICENSE)
+
+Grammars are not vendored.  acme loads them at run time from the
+directory named by $acmegrammars, laid out as nixpkgs builds them:
+
+	$acmegrammars/<lang>/parser	shared library exporting tree_sitter_<lang>
+	$acmegrammars/<lang>/queries/highlights.scm
+
+The nix package (../../../../nix/package.nix) builds that directory
+from tree-sitter-grammars and points acme at it.  The languages acme
+knows, and their file name suffixes, are listed in ../tsglue.c.

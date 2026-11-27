@@ -147,6 +147,7 @@ struct File
 	Text		**text;	/* list of associated texts */
 	int		ntext;
 	int		dumpid;	/* used in dumping zeroxed windows */
+	void		*ts;	/* tree-sitter state (tsglue.c) */
 };
 File*		fileaddtext(File*, Text*);
 void		fileclose(File*);
@@ -162,6 +163,20 @@ void		fileuninsert(File*, Buffer*, uint, uint);
 void		fileunsetname(File*, Buffer*);
 void		fileundo(File*, int, uint*, uint*);
 uint		fileredoseq(File*);
+
+enum	/* text styles (syntax.c) */
+{
+	Splain,
+	Skeyword,
+	Scomment,
+	Sstring,
+	Snumber,
+	Sconstant,
+	Stype,
+	Sfunction,
+	Spreproc,
+	NSTYLE
+};
 
 enum	/* Text.what */
 {
@@ -199,9 +214,6 @@ struct Text
 	uint	lnq;	/* line number cache: */
 	uint	lnline;	/* number of newlines before lnq */
 	int	lndigits;	/* digits the line number column has room for */
-	int	syndirty;	/* text in syn0..syn1 changed since keywords were drawn */
-	uint	syn0;
-	uint	syn1;
 };
 
 uint		textbacknl(Text*, uint, uint);
@@ -226,8 +238,14 @@ void		textreset(Text*);
 int		textresize(Text*, Rectangle, int);
 void		textscrdraw(Text*);
 void		textdrawlinenums(Text*);
-void		textdrawkeywords(Text*);
-void		textsyntaxedit(Text*, uint, uint, int);
+void		textrestyle(Text*);
+int		tsstyles(Text*, uchar*, int);
+int		tsactive(File*);
+void		tsinsert(File*, uint, Rune*, uint);
+void		tsdelete(File*, uint, uint);
+void		tsreset(File*);
+void		tsclose(File*);
+Frstyle*	textstyles(Font*);
 void		textscroll(Text*, int);
 void		textselect(Text*);
 int		textselect2(Text*, uint*, uint*, Text**);
