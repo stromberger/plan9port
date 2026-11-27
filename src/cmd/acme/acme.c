@@ -80,6 +80,9 @@ threadmain(int argc, char *argv[])
 	case 'a':
 		globalautoindent = TRUE;
 		break;
+	case 'A':
+		globalautoindent = FALSE;
+		break;
 	case 'b':
 		bartflag = TRUE;
 		break;
@@ -111,8 +114,26 @@ threadmain(int argc, char *argv[])
 		if(mtpt == nil)
 			goto Usage;
 		break;
+	case 'n':
+		linenumflag = TRUE;
+		break;
+	case 'N':
+		linenumflag = FALSE;
+		break;
 	case 'r':
 		swapscrollbuttons = TRUE;
+		break;
+	case 's':
+		globalspaces = TRUE;
+		break;
+	case 'S':
+		globalspaces = FALSE;
+		break;
+	case 'k':
+		syntaxflag = TRUE;
+		break;
+	case 'K':
+		syntaxflag = FALSE;
 		break;
 	case 'W':
 		winsize = ARGF();
@@ -121,7 +142,7 @@ threadmain(int argc, char *argv[])
 		break;
 	default:
 	Usage:
-		fprint(2, "usage: acme -a -c ncol -f fontname -F fixedwidthfontname -l loadfile -W winsize\n");
+		fprint(2, "usage: acme -aA -kK -nN -sS -c ncol -f fontname -F fixedwidthfontname -l loadfile -W winsize\n");
 		threadexitsall("usage");
 	}ARGEND
 

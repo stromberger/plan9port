@@ -108,6 +108,7 @@ errorwin1(Rune *dir, int ndir, Rune **incl, int nincl)
 		winaddincl(w, r, n);
 	}
 	w->autoindent = globalautoindent;
+	w->spaces = globalspaces;
 	return w;
 }
 

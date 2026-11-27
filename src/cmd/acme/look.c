@@ -870,8 +870,11 @@ openfile(Text *t, Expand *e)
 				winaddincl(w, rp, n);
 			}
 			w->autoindent = ow->autoindent;
-		}else
+			w->spaces = ow->spaces;
+		}else{
 			w->autoindent = globalautoindent;
+			w->spaces = globalspaces;
+		}
 		xfidlog(w, "new");
 	}
 	if(e->a1 == e->a0)

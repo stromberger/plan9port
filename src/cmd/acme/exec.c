@@ -44,6 +44,7 @@ void	get(Text*, Text*, Text*, int, int, Rune*, int);
 void	id(Text*, Text*, Text*, int, int, Rune*, int);
 void	incl(Text*, Text*, Text*, int, int, Rune*, int);
 void	indent(Text*, Text*, Text*, int, int, Rune*, int);
+void	spaces(Text*, Text*, Text*, int, int, Rune*, int);
 void	xkill(Text*, Text*, Text*, int, int, Rune*, int);
 void	local(Text*, Text*, Text*, int, int, Rune*, int);
 void	look(Text*, Text*, Text*, int, int, Rune*, int);
@@ -92,6 +93,7 @@ static Rune LRedo[] = { 'R', 'e', 'd', 'o', 0 };
 static Rune LSend[] = { 'S', 'e', 'n', 'd', 0 };
 static Rune LSnarf[] = { 'S', 'n', 'a', 'r', 'f', 0 };
 static Rune LSort[] = { 'S', 'o', 'r', 't', 0 };
+static Rune LSpaces[] = { 'S', 'p', 'a', 'c', 'e', 's', 0 };
 static Rune LTab[] = { 'T', 'a', 'b', 0 };
 static Rune LUndo[] = { 'U', 'n', 'd', 'o', 0 };
 static Rune LZerox[] = { 'Z', 'e', 'r', 'o', 'x', 0 };
@@ -123,6 +125,7 @@ Exectab exectab[] = {
 	{ LSend,		sendx,	TRUE,	XXX,		XXX		},
 	{ LSnarf,		cut,		FALSE,	TRUE,	FALSE	},
 	{ LSort,		sort,		FALSE,	XXX,		XXX		},
+	{ LSpaces,	spaces,	FALSE,	XXX,		XXX		},
 	{ LTab,		tab,		FALSE,	XXX,		XXX		},
 	{ LUndo,		undo,	FALSE,	TRUE,	XXX		},
 	{ LZerox,		zeroxx,	FALSE,	XXX,		XXX		},
@@ -1388,6 +1391,7 @@ incl(Text *et, Text *_0, Text *argt, int _1, int _2, Rune *arg, int narg)
 static Rune LON[] = { 'O', 'N', 0 };
 static Rune LOFF[] = { 'O', 'F', 'F', 0 };
 static Rune Lon[] = { 'o', 'n', 0 };
+static Rune Loff[] = { 'o', 'f', 'f', 0 };
 
 enum {
 	IGlobal = -2,
@@ -1448,6 +1452,55 @@ indent(Text *et, Text *_0, Text *argt, int _1, int _2, Rune *arg, int narg)
 		allwindows(fixindent, nil);
 	else if(w != nil && autoindent >= 0)
 		w->autoindent = autoindent;
+}
+
+/*
+ * Spaces on|off sets whether typing a tab in this window inserts
+ * spaces up to the next tab stop; Spaces ON|OFF sets it for all
+ * windows and the default for new ones.  Like Indent.
+ */
+static void
+fixspaces(Window *w, void *arg)
+{
+	USED(arg);
+	w->spaces = globalspaces;
+}
+
+void
+spaces(Text *et, Text *_0, Text *argt, int _1, int _2, Rune *arg, int narg)
+{
+	Rune *a, *r;
+	Window *w;
+	int na, len;
+
+	USED(_0);
+	USED(_1);
+	USED(_2);
+
+	w = nil;
+	if(et!=nil && et->w!=nil)
+		w = et->w;
+	getarg(argt, FALSE, TRUE, &r, &len);
+	if(r==nil || len==0){
+		a = findbl(arg, narg, &na);
+		if(a == arg){
+			if(w != nil)
+				warning(nil, "Spaces %s\n", w->spaces ? "on" : "off");
+			return;
+		}
+		r = arg;
+		len = narg-na;
+	}
+	if(len>=2 && runestrncmp(r, LON, len)==0){
+		globalspaces = TRUE;
+		allwindows(fixspaces, nil);
+	}else if(len>=2 && runestrncmp(r, LOFF, len)==0){
+		globalspaces = FALSE;
+		allwindows(fixspaces, nil);
+	}else if(len>=2 && w!=nil && runestrncmp(r, Lon, len)==0)
+		w->spaces = TRUE;
+	else if(len>=2 && w!=nil && runestrncmp(r, Loff, len)==0)
+		w->spaces = FALSE;
 }
 
 void

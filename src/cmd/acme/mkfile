@@ -20,6 +20,7 @@ OFILES=\
 	regx.$O\
 	rows.$O\
 	scrl.$O\
+	syntax.$O\
 	text.$O\
 	time.$O\
 	util.$O\

@@ -21,6 +21,157 @@ enum{
 	TABDIR = 3	/* width of tabs in directory windows */
 };
 
+/*
+ * Line numbers (acme -n): body windows get a gutter between the
+ * scroll bar and the text showing the number of each line that
+ * starts on screen.  Lines wrapped onto the next row get no number.
+ */
+enum{
+	LNMINDIGITS = 3	/* the line number column starts this wide */
+};
+#define Lnpad	scalesize(display, 4)	/* extra space between the numbers and the text */
+
+static int
+textgutterwid(Text *t, Font *f)
+{
+	if(!linenumflag || t->what != Body || (t->w && t->w->nonumbers))
+		return 0;
+	if(t->lndigits < LNMINDIGITS)
+		t->lndigits = LNMINDIGITS;
+	return t->lndigits*stringwidth(f, "0")+Scrollgap+Lnpad;
+}
+
+/*
+ * Number of newlines before q.  Counts from the cached position,
+ * so scrolling and typing near the last spot are cheap;
+ * edits before the cached position reset it to 0.
+ */
+static uint
+textnlbefore(Text *t, uint q)
+{
+	Rune *rp;
+	uint a, b, n, i, nl;
+
+	if(t->lnq > t->file->b.nc)
+		t->lnq = t->lnline = 0;
+	if(q >= t->lnq){
+		a = t->lnq;
+		b = q;
+	}else{
+		a = q;
+		b = t->lnq;
+	}
+	nl = 0;
+	rp = fbufalloc();
+	while(a < b){
+		n = b-a;
+		if(n > RBUFSIZE)
+			n = RBUFSIZE;
+		bufread(&t->file->b, a, rp, n);
+		for(i=0; i<n; i++)
+			if(rp[i] == '\n')
+				nl++;
+		a += n;
+	}
+	fbuffree(rp);
+	if(q >= t->lnq)
+		t->lnline += nl;
+	else
+		t->lnline -= nl;
+	t->lnq = q;
+	return t->lnline;
+}
+
+/*
+ * The column is drawn off screen in lntmp and then copied in one
+ * draw, so the screen never shows it cleared but not yet numbered.
+ */
+static Image *lntmp;
+
+static void
+textdrawlinenum(Text *t, Rectangle g, uint p, uint line)
+{
+	char buf[16];
+	Point pt;
+
+	pt = frptofchar(&t->fr, p);
+	if(pt.y+t->fr.font->height > t->fr.r.max.y)
+		return;
+	snprint(buf, sizeof buf, "%ud", line);
+	pt.x = g.max.x-Scrollgap-Lnpad-stringwidth(t->fr.font, buf);
+	string(lntmp, subpt(pt, g.min), t->fr.cols[BORD], ZP, t->fr.font, buf);
+}
+
+void
+textdrawlinenums(Text *t)
+{
+	Rectangle g;
+	Frbox *b;
+	uint p, line, last;
+	int i, nd;
+	char buf[16];
+
+	if(!linenumflag || t->what!=Body || t->w==nil || t->w->nonumbers || t->fr.noredraw)
+		return;
+	/* t->all can include the border line above the body; stay below it */
+	g = t->all;
+	g.min.x = t->scrollr.max.x;
+	g.max.x = t->fr.r.min.x;
+	g.min.y = t->fr.r.min.y;
+	if(Dx(g)<=0 || Dy(g)<=0)
+		return;
+	/* text typed before the window origin is not in the file yet */
+	if(t->ncache>0 && t->cq0<t->org)
+		return;
+	line = textnlbefore(t, t->org)+1;
+
+	/*
+	 * Widen the column if the last number on screen doesn't fit.
+	 * It never narrows, so scrolling back up doesn't reflow the text.
+	 * textresize redraws everything, numbers included, but it
+	 * must not move the text up over the border above the body,
+	 * and it paints over the scroll bar, which must be redrawn.
+	 */
+	last = line;
+	for(i=0; i<t->fr.nbox; i++)
+		if(t->fr.box[i].nrune<0 && t->fr.box[i].bc=='\n')
+			last++;
+	nd = snprint(buf, sizeof buf, "%ud", last);
+	if(nd > t->lndigits){
+		t->lndigits = nd;
+		i = t->all.min.y;
+		g = t->all;
+		g.min.y = t->fr.r.min.y;
+		textresize(t, g, TRUE);
+		t->all.min.y = i;
+		textscrdraw(t);
+		return;
+	}
+
+	if(lntmp==nil || Dx(lntmp->r)<Dx(g) || Dy(lntmp->r)<Dy(g)){
+		freeimage(lntmp);
+		lntmp = allocimage(display, Rect(0, 0, Dx(g)+32, max(Dy(g), Dy(screen->r))),
+			screen->chan, 0, DNofill);
+		if(lntmp == nil)
+			return;
+	}
+	draw(lntmp, rectsubpt(g, g.min), t->fr.cols[BACK], nil, ZP);
+	if(t->org==0 || textreadc(t, t->org-1)=='\n')
+		textdrawlinenum(t, g, 0, line);
+	p = 0;
+	for(i=0; i<t->fr.nbox; i++){
+		b = &t->fr.box[i];
+		if(b->nrune >= 0){
+			p += b->nrune;
+			continue;
+		}
+		p++;
+		if(b->bc == '\n')
+			textdrawlinenum(t, g, p, ++line);
+	}
+	draw(t->fr.b, g, lntmp, nil, ZP);
+}
+
 void
 textinit(Text *t, File *f, Rectangle r, Reffont *rf, Image *cols[NCOL])
 {
@@ -29,7 +180,7 @@ textinit(Text *t, File *f, Rectangle r, Reffont *rf, Image *cols[NCOL])
 	t->scrollr = r;
 	t->scrollr.max.x = r.min.x+Scrollwid;
 	t->lastsr = nullrect;
-	r.min.x += Scrollwid+Scrollgap;
+	r.min.x += Scrollwid+Scrollgap+textgutterwid(t, rf->f);
 	t->eq0 = ~0;
 	t->ncache = 0;
 	t->reffont = rf;
@@ -46,7 +197,7 @@ textredraw(Text *t, Rectangle r, Font *f, Image *b, int odx)
 
 	frinit(&t->fr, r, f, b, t->fr.cols);
 	rr = t->fr.r;
-	rr.min.x -= Scrollwid+Scrollgap;	/* back fill to scroll bar */
+	rr.min.x -= Scrollwid+Scrollgap+textgutterwid(t, f);	/* back fill to scroll bar */
 	if(!t->fr.noredraw)
 		draw(t->fr.b, rr, t->fr.cols[BACK], nil, ZP);
 	/* use no wider than 3-space tabs in a directory */
@@ -68,6 +219,8 @@ textredraw(Text *t, Rectangle r, Font *f, Image *b, int odx)
 		textfill(t);
 		textsetselect(t, t->q0, t->q1);
 	}
+	textdrawlinenums(t);
+	textdrawkeywords(t);
 }
 
 int
@@ -84,12 +237,12 @@ textresize(Text *t, Rectangle r, int keepextra)
 	t->scrollr = r;
 	t->scrollr.max.x = r.min.x+Scrollwid;
 	t->lastsr = nullrect;
-	r.min.x += Scrollwid+Scrollgap;
+	r.min.x += Scrollwid+Scrollgap+textgutterwid(t, t->fr.font);
 	frclear(&t->fr, 0);
 	textredraw(t, r, t->fr.font, t->fr.b, odx);
 	if(keepextra && t->fr.r.max.y < t->all.max.y && !t->fr.noredraw){
 		/* draw background in bottom fringe of window */
-		r.min.x -= Scrollgap;
+		r.min.x -= Scrollgap+textgutterwid(t, t->fr.font);
 		r.min.y = t->fr.r.max.y;
 		r.max.y = t->all.max.y;
 		draw(screen, r, t->fr.cols[BACK], nil, ZP);
@@ -372,6 +525,9 @@ textinsert(Text *t, uint q0, Rune *r, uint n, int tofile)
 		error("text.insert");
 	if(n == 0)
 		return;
+	if(q0 < t->lnq)
+		t->lnq = t->lnline = 0;
+	textsyntaxedit(t, q0, q0+n, TRUE);
 	if(tofile){
 		fileinsert(t->file, q0, r, n);
 		if(t->what == Body){
@@ -468,6 +624,9 @@ textdelete(Text *t, uint q0, uint q1, int tofile)
 	n = q1-q0;
 	if(n == 0)
 		return;
+	if(q0 < t->lnq)
+		t->lnq = t->lnline = 0;
+	textsyntaxedit(t, q0, q1, FALSE);
 	if(tofile){
 		filedelete(t->file, q0, q1);
 		if(t->what == Body){
@@ -664,6 +823,87 @@ textcomplete(Text *t)
 	return rp;
 }
 
+/* local patch: line-wise cursor movement and Shift+arrow selection */
+static uint
+textlineup(Text *t, uint q)
+{
+	uint bol, p, col;
+
+	bol = q;
+	while(bol>0 && textreadc(t, bol-1)!='\n')
+		bol--;
+	if(bol == 0)
+		return 0;
+	col = q - bol;
+	p = bol-1;
+	while(p>0 && textreadc(t, p-1)!='\n')
+		p--;
+	while(col>0 && p<bol-1){
+		p++;
+		col--;
+	}
+	return p;
+}
+
+static uint
+textlinedown(Text *t, uint q)
+{
+	uint bol, p, col, nc;
+
+	nc = t->file->b.nc;
+	bol = q;
+	while(bol>0 && textreadc(t, bol-1)!='\n')
+		bol--;
+	col = q - bol;
+	p = q;
+	while(p<nc && textreadc(t, p)!='\n')
+		p++;
+	if(p >= nc)
+		return nc;
+	p++;
+	while(col>0 && p<nc && textreadc(t, p)!='\n'){
+		p++;
+		col--;
+	}
+	return p;
+}
+
+static Text	*shiftt;
+static uint	shiftanchor;
+
+static void
+textshiftmove(Text *t, Rune r)
+{
+	uint cur;
+
+	typecommit(t);
+	if(shiftt != t || (t->q0 != shiftanchor && t->q1 != shiftanchor)){
+		shiftt = t;
+		shiftanchor = t->q0;
+	}
+	cur = (t->q0 == shiftanchor) ? t->q1 : t->q0;
+	switch(r){
+	case Kshiftleft:
+		if(cur > 0)
+			cur--;
+		break;
+	case Kshiftright:
+		if(cur < t->file->b.nc)
+			cur++;
+		break;
+	case Kshiftup:
+		cur = textlineup(t, cur);
+		break;
+	case Kshiftdown:
+		cur = textlinedown(t, cur);
+		break;
+	}
+	if(cur < shiftanchor)
+		textshow(t, cur, shiftanchor, TRUE);
+	else
+		textshow(t, shiftanchor, cur, TRUE);
+}
+
 void
 texttype(Text *t, Rune r)
 {
@@ -681,6 +921,24 @@ texttype(Text *t, Rune r)
 	nr = 1;
 	rp = &r;
 	switch(r){
+	case '\t':
+		/* Spaces on: type spaces up to the next tab stop */
+		if(t->what==Body && t->w->spaces && t->tabstop>0){
+			for(q0=t->q0; q0>0 && textreadc(t, q0-1)!='\n'; q0--)
+				;
+			n = 0;	/* column of the cursor */
+			for(; q0<t->q0; q0++){
+				if(textreadc(t, q0) == '\t')
+					n += t->tabstop - n%t->tabstop;
+				else
+					n++;
+			}
+			n = t->tabstop - n%t->tabstop;
+			for(i=0; i<n; i++)
+				texttype(t, ' ');
+			return;
+		}
+		break;
 	case Kleft:
 		typecommit(t);
 		if(t->q0 > 0)
@@ -691,11 +949,19 @@ texttype(Text *t, Rune r)
 		if(t->q1 < t->file->b.nc)
 			textshow(t, t->q1+1, t->q1+1, TRUE);
 		return;
-	case Kdown:
+	case Kshiftup:
+	case Kshiftdown:
+	case Kshiftleft:
+	case Kshiftright:
+		textshiftmove(t, r);
+		return;
+	case Kdown:	/* local patch: move cursor down a line */
 		if(t->what == Tag)
 			goto Tagdown;
-		n = t->fr.maxlines/3;
-		goto case_Down;
+		typecommit(t);
+		q0 = textlinedown(t, t->q1);
+		textshow(t, q0, q0, TRUE);
+		return;
 	case Kscrollonedown:
 		if(t->what == Tag)
 			goto Tagdown;
@@ -709,11 +975,13 @@ texttype(Text *t, Rune r)
 		q0 = t->org+frcharofpt(&t->fr, Pt(t->fr.r.min.x, t->fr.r.min.y+n*t->fr.font->height));
 		textsetorigin(t, q0, TRUE);
 		return;
-	case Kup:
+	case Kup:	/* local patch: move cursor up a line */
 		if(t->what == Tag)
 			goto Tagup;
-		n = t->fr.maxlines/3;
-		goto case_Up;
+		typecommit(t);
+		q0 = textlineup(t, t->q0);
+		textshow(t, q0, q0, TRUE);
+		return;
 	case Kscrolloneup:
 		if(t->what == Tag)
 			goto Tagup;
@@ -771,6 +1039,16 @@ texttype(Text *t, Rune r)
 	case Kcmd+'Z':	/* %-shift-Z: redo */
 	 	typecommit(t);
 		undo(t, nil, nil, FALSE, 0, nil, 0);
+		return;
+	case Kcmd+'a':	/* %A: select all */
+		typecommit(t);
+		textsetselect(t, 0, t->file->b.nc);
+		return;
+	case Kcmd+'s':	/* %S: Put */
+		if(t->w == nil)
+			return;
+		typecommit(t);
+		put(&t->w->body, nil, nil, XXX, XXX, nil, 0);
 		return;
 
 	Tagdown:
@@ -1034,7 +1312,14 @@ textselect(Text *t)
 	}
 	if(mouse->buttons == b){
 		t->fr.scroll = framescroll;
+		/*
+		 * frselect paints the selection itself and only sets
+		 * fr.p0, fr.p1 at the end; keywords drawn meanwhile
+		 * (when it scrolls) would get the wrong colors.
+		 */
+		frselecting = TRUE;
 		frselect(&t->fr, mousectl);
+		frselecting = FALSE;
 		/* horrible botch: while asleep, may have lost selection altogether */
 		if(selectq > t->file->b.nc)
 			selectq = t->org + t->fr.p0;
@@ -1059,6 +1344,7 @@ textselect(Text *t)
 	}else
 		clicktext = nil;
 	textsetselect(t, q0, q1);
+	textdrawkeywords(t);	/* frselect painted the swept text plain */
 	flushimage(display, 1);
 	state = None;	/* what we've done; undo when possible */
 	while(mouse->buttons){
@@ -1246,6 +1532,7 @@ textsetselect(Text *t, uint q0, uint q1)
     Return:
 	t->fr.p0 = p0;
 	t->fr.p1 = p1;
+	textdrawkeywords(t);	/* frdrawsel drew them plain */
 }
 
 /*
@@ -1355,6 +1642,7 @@ textselect23(Text *t, uint *q0, uint *q1, Image *high, int mask)
 
 	while(mousectl->m.buttons)
 		readmouse(mousectl);
+	textdrawkeywords(t);	/* xselect painted the swept text plain */
 	return buts;
 }
 

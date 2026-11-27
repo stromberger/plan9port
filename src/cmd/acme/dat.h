@@ -196,6 +196,12 @@ struct Text
 	Rune	*cache;
 	int	nofill;
 	int	needundo;
+	uint	lnq;	/* line number cache: */
+	uint	lnline;	/* number of newlines before lnq */
+	int	lndigits;	/* digits the line number column has room for */
+	int	syndirty;	/* text in syn0..syn1 changed since keywords were drawn */
+	uint	syn0;
+	uint	syn1;
 };
 
 uint		textbacknl(Text*, uint, uint);
@@ -219,6 +225,9 @@ void		textredraw(Text*, Rectangle, Font*, Image*, int);
 void		textreset(Text*);
 int		textresize(Text*, Rectangle, int);
 void		textscrdraw(Text*);
+void		textdrawlinenums(Text*);
+void		textdrawkeywords(Text*);
+void		textsyntaxedit(Text*, uint, uint, int);
 void		textscroll(Text*, int);
 void		textselect(Text*);
 int		textselect2(Text*, uint*, uint*, Text**);
@@ -241,6 +250,8 @@ struct Window
 	uchar	filemenu;
 	uchar	dirty;
 	uchar	autoindent;
+	uchar	spaces;	/* type spaces for tab */
+	uchar	nonumbers;	/* no line numbers (ctl nonumbers; win) */
 	uchar	showdel;
 	int		id;
 	Range	addr;
@@ -554,6 +565,10 @@ extern int			editing;
 extern int			erroutfd;
 extern int			messagesize;		/* negotiated in 9P version setup */
 extern int			globalautoindent;
+extern int			globalspaces;
+extern int			syntaxflag;
+extern int			frselecting;
+extern int			linenumflag;
 extern int			dodollarsigns;
 extern char*		mtpt;
 

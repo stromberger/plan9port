@@ -77,6 +77,8 @@ textscrdraw(Text *t)
 		draw(t->fr.b, r, b, nil, Pt(0, r1.min.y));
 /*flushimage(display, 1); // BUG? */
 	}
+	textdrawlinenums(t);
+	textdrawkeywords(t);
 }
 
 void

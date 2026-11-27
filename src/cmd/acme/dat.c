@@ -42,7 +42,11 @@ char			*objtype;
 char			*acmeshell;
 //char			*fontnames[2];
 extern char		wdir[]; /* must use extern because no dimension given */
-int			globalautoindent;
+int			globalautoindent = TRUE;
+int			globalspaces = TRUE;
+int			syntaxflag = TRUE;
+int			frselecting;
+int			linenumflag = TRUE;
 int			dodollarsigns;
 
 Channel	*cplumb;		/* chan(Plumbmsg*) */

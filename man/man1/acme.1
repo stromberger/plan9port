@@ -4,7 +4,7 @@ acme, win, awd \- interactive text windows
 .SH SYNOPSIS
 .B acme
 [
-.B -abr
+.B -aAbkKnNrsS
 ]
 [
 .B -f
@@ -199,10 +199,47 @@ and when a window is
 .BR Put ,
 .I acme
 removes all trailing end-of-line white space before writing the file.
+Windows start in autoindent mode;
+the option
+.B -A
+turns it off
+.RB ( -a
+turns it on).
+.PP
+When a window is in spaces mode (see the
+.B Spaces
+command below), typing a tab inserts spaces up to the next
+tab stop instead.
+Windows start in spaces mode;
+the option
+.B -S
+turns it off
+.RB ( -s
+turns it on).
+.PP
+Line numbers are shown in a column between the scroll bar
+and the text of each window body;
+only the first row of a line that wraps is numbered.
 The option
-.B -a
-causes each window to start in
-autoindent mode.
+.B -N
+turns them off;
+.B -n
+turns them on and is the default.
+.PP
+In windows whose file name ends in a known suffix
+(such as
+.BR .c ,
+.BR .go ,
+.BR .rs ,
+.BR .py ,
+.BR .sh ,
+.BR .lean ),
+the language's keywords are drawn in bold.
+Only whole words are matched, so keywords in comments
+and strings are bold too.
+The option
+.B -K
+turns this off.
 .SS "Directory context
 Each window's tag names a directory: explicitly if the window
 holds a directory; implicitly if it holds a regular file
@@ -391,6 +428,19 @@ set the mode for the current window;
 and
 .B OFF
 set the mode for all existing and future windows.
+.TP
+.B Spaces
+Set spaces mode according to the argument, like
+.BR Indent :
+.B on
+and
+.B off
+for the current window,
+.B ON
+and
+.B OFF
+for all existing and future windows.
+With no argument, report the current window's mode.
 .TP
 .B Kill
 Send a

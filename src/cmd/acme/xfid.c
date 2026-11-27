@@ -816,6 +816,20 @@ out:
 			settag = TRUE;
 			m = 4;
 		}else
+		if(strncmp(p, "nonumbers", 9) == 0){	/* hide line numbers */
+			if(!w->nonumbers){
+				w->nonumbers = TRUE;
+				winresize(w, w->r, FALSE, TRUE);
+			}
+			m = 9;
+		}else
+		if(strncmp(p, "numbers", 7) == 0){	/* show line numbers */
+			if(w->nonumbers){
+				w->nonumbers = FALSE;
+				winresize(w, w->r, FALSE, TRUE);
+			}
+			m = 7;
+		}else
 		if(strncmp(p, "cleartag", 8) == 0){	/* wipe tag right of bar */
 			wincleartag(w);
 			settag = TRUE;
