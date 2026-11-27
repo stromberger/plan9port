@@ -33,7 +33,7 @@ echo "* Resetting $PLAN9/config"
 rm -f config
 
 PLAN9=`pwd` export PLAN9
-PATH=/bin:/usr/bin:$PLAN9/bin:$PATH export PATH
+PATH=$PATH:$PLAN9/bin export PATH
 [ -z "$PLAN9_TARGET" ] && PLAN9_TARGET="$PLAN9"
 export PLAN9_TARGET
 
@@ -94,34 +94,13 @@ if [ `uname` = SunOS ]; then
 fi
 
 if [ `uname` = Darwin ]; then
-	export NPROC=$(sysctl hw.ncpu | sed 's/hw.ncpu: //')
-	# On Darwin, uname -m -p cannot be trusted.
-	echo "* Running on Darwin..."
-	rm -f ./a.out
-	if ! xcrun --sdk macosx clang lib/darwin-main.c >/dev/null 2>&1; then
-		echo "Cannot find 'xcrun --sdk macosx clang'." >&2
-		echo "You may need to install the command-line tools using Xcode." >&2
-		echo "See http://swtch.com/go/xcodegcc for details." >&2
-		exit 1
-	fi
-	CC9="xcrun --sdk macosx clang"
-	case "$(uname -a)" in
-	*ARM64*)
-		CC9="$CC9 -arch arm64"
-		echo '	Forcing arm64 binaries with clang.'
-		;;
-	esac
-
-	echo "CC9='$CC9'" >>$PLAN9/config
-	rm -f ./a.out
+	export NPROC=$(sysctl -n hw.ncpu)
 fi
 
 if [ `uname` != Darwin ]; then
 	# Determine whether fontsrv X11 files are available.
 	rm -f a.out
-	cc -o a.out -c -Iinclude -I/usr/include -I/usr/local/include -I/usr/include/freetype2 -I/usr/local/include/freetype2 \
-	    -I/usr/X11R7/include -I/usr/X11R7/include/freetype2 \
-	    -I/usr/X11R6/include -I/usr/X11R6/include/freetype2 src/cmd/fontsrv/x11.c >/dev/null 2>&1
+	cc -o a.out -c -Iinclude src/cmd/fontsrv/x11.c >/dev/null 2>&1
 	if [ -f a.out ]; then
 		echo "	fontsrv dependencies found."
 		echo "FONTSRV=fontsrv" >>$PLAN9/config
