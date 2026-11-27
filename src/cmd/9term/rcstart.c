@@ -88,6 +88,9 @@ rcstart(int argc, char **argv, int *pfd, int *tfd)
 	// the ability to understand ANSI escape codes. 9term will squelch them
 	// but acme win does not.
 	putenv("TERM", "dumb");
+	// Ask programs not to send color codes (https://no-color.org);
+	// win strips any that are sent anyway.
+	putenv("NO_COLOR", "1");
 
 	// Set $termprog to 9term or win for those who care about what kind of
 	// dumb terminal this is.

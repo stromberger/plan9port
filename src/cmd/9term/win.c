@@ -215,6 +215,8 @@ threadmain(int argc, char **argv)
 	fswrite(ctlfd, buf, strlen(buf));
 	sprint(buf, "scroll");
 	fswrite(ctlfd, buf, strlen(buf));
+	sprint(buf, "nonumbers\n");	/* a shell transcript needs no line numbers */
+	fswrite(ctlfd, buf, strlen(buf));
 
 	updatewinsize(25, 80, 0, 0);
 	proccreate(stdoutproc, nil, STACK);
@@ -395,7 +397,8 @@ stdinproc(void *v)
 		case 'M':
 			switch(e.c2){
 			case 'I':
-				if(e.nr == 1 && e.r[0] == 0x7F) {
+				/* Del or ^C interrupts, wherever it was typed */
+				if(e.nr == 1 && (e.r[0] == 0x7F || e.r[0] == 0x03)) {
 					char buf[1];
 					fsprint(addrfd, "#%ud,#%ud", e.q0, e.q1);
 					fswrite(datafd, "", 0);
@@ -520,6 +523,124 @@ dropcr(char *p, int n)
 	return w-p;
 }
 
+/*
+ * stripansi removes ANSI/VT escape sequences (colors, cursor motion,
+ * window titles, bracketed paste, ...) from program output, which
+ * acme would otherwise show as junk like ^[[32m.  Sequences may be
+ * split across reads, so the state persists between calls.
+ * The \033];dir\007 sequence that label() uses to name the window
+ * is kept.  The result is never longer than the input plus 3 bytes.
+ */
+enum {
+	Snormal,
+	Sesc,	/* after ESC */
+	Scsi,	/* ESC [ ... final byte */
+	Sosc0,	/* ESC ] : first byte decides whether to keep it */
+	Sosc,	/* ESC ] ... BEL or ST */
+	Soscesc,	/* ESC inside OSC: ST is ESC \ */
+	Sstr,	/* DCS, SOS, PM, APC: ... ST */
+	Sstresc,
+	Scharset	/* ESC ( B and friends: one more byte */
+};
+static int ansistate;
+static int ansikeep;
+
+static int
+stripansi(char *buf, int n)
+{
+	static char out[8192+16];
+	char *s, *e, *o;
+	int c;
+
+	if(ansistate==Snormal && memchr(buf, 0x1b, n)==nil)
+		return n;
+	o = out;
+	for(s=buf, e=buf+n; s<e; s++){
+		c = *s & 0xFF;
+		switch(ansistate){
+		case Snormal:
+			if(c == 0x1b)
+				ansistate = Sesc;
+			else
+				*o++ = c;
+			break;
+		case Sesc:
+			switch(c){
+			case 0x1b:
+				break;
+			case '[':
+				ansistate = Scsi;
+				break;
+			case ']':
+				ansistate = Sosc0;
+				break;
+			case 'P': case 'X': case '^': case '_':
+				ansistate = Sstr;
+				break;
+			case '(': case ')': case '*': case '+': case '#': case '%':
+				ansistate = Scharset;
+				break;
+			default:	/* two-byte sequence such as ESC = or ESC 7 */
+				ansistate = Snormal;
+				break;
+			}
+			break;
+		case Scsi:
+			if(0x40<=c && c<=0x7E)
+				ansistate = Snormal;
+			else if(c < 0x20 && c != 0x1b)	/* control characters inside are still executed */
+				*o++ = c;
+			else if(c == 0x1b)
+				ansistate = Sesc;
+			break;
+		case Sosc0:
+			ansikeep = c==';';
+			if(ansikeep){
+				*o++ = 0x1b;
+				*o++ = ']';
+				*o++ = ';';
+				ansistate = Sosc;
+				break;
+			}
+			ansistate = Sosc;
+			s--;	/* look at c again as OSC text */
+			break;
+		case Sosc:
+			if(c == 0x07){
+				if(ansikeep)
+					*o++ = c;
+				ansistate = Snormal;
+			}else if(c == 0x1b)
+				ansistate = Soscesc;
+			else if(ansikeep)
+				*o++ = c;
+			break;
+		case Soscesc:
+			if(ansikeep)
+				*o++ = 0x07;	/* label() wants BEL at the end */
+			ansistate = Snormal;
+			if(c != '\\'){
+				ansistate = Sesc;
+				s--;
+			}
+			break;
+		case Sstr:
+			if(c == 0x1b)
+				ansistate = Sstresc;
+			break;
+		case Sstresc:
+			ansistate = c=='\\' ? Snormal : Sstr;
+			break;
+		case Scharset:
+			ansistate = Snormal;
+			break;
+		}
+	}
+	n = o-out;
+	memmove(buf, out, n);
+	return n;
+}
+
 void
 stdoutproc(void *v)
 {
@@ -532,7 +653,7 @@ stdoutproc(void *v)
 	char x[16], hold[UTFmax];
 
 	USED(v);
-	buf = malloc(8192+UTFmax+1);
+	buf = malloc(8192+UTFmax+1+16);	/* +16: stripansi may grow by 3 */
 	npart = 0;
 	for(;;){
 		/* Let typing have a go -- maybe there's a rubout waiting. */
@@ -540,6 +661,10 @@ stdoutproc(void *v)
 		n = read(fd1, buf+npart, 8192);
 		if(n <= 0)
 			error(nil);
+
+		n = stripansi(buf+npart, n);
+		if(n == 0)
+			continue;
 
 		n = echocancel(buf+npart, n);
 		if(n == 0)
