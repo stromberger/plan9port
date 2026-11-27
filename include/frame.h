@@ -8,6 +8,7 @@ AUTOLIB(frame)
 
 typedef struct Frbox Frbox;
 typedef struct Frame Frame;
+typedef struct Frstyle Frstyle;
 
 enum{
 	BACK,
@@ -26,6 +27,18 @@ struct Frbox
 	uchar	*ptr;
 	short	bc;	/* break char */
 	short	minwid;
+	uchar	style;	/* index into Frame.styles; 0 is plain */
+};
+
+/*
+ * Text styles.  A box with style s>0 is drawn with styles[s].font and,
+ * when not selected, styles[s].col; nil means the frame's font or text
+ * color.  All fonts must have the frame font's height.
+ */
+struct Frstyle
+{
+	Font	*font;
+	Image	*col;
 };
 
 struct Frame
@@ -51,6 +64,8 @@ struct Frame
 	int			ticked;	/* flag: is tick onscreen? */
 	int			noredraw;	/* don't draw on the screen */
 	int			tickscale;	/* tick scaling factor */
+	Frstyle		*styles;	/* set by the application; not touched by frinit */
+	int			nstyles;
 };
 
 ulong	frcharofpt(Frame*, Point);
@@ -65,6 +80,7 @@ void	frinit(Frame*, Rectangle, Font*, Image*, Image**);
 void	frsetrects(Frame*, Rectangle, Image*);
 void	frclear(Frame*, int);
 void	frredraw(Frame*);
+int	frrestyle(Frame*, ulong, ulong, uchar*);
 
 uchar	*_frallocstr(Frame*, unsigned);
 void	_frinsure(Frame*, int, unsigned);
@@ -88,6 +104,9 @@ void	_fraddbox(Frame*, int, int);
 Point	_frptofcharptb(Frame*, ulong, Point, int);
 Point	_frptofcharnb(Frame*, ulong, int);
 int	_frstrlen(Frame*, int);
+Font	*_frfont(Frame*, Frbox*);
+void	_frinsertstyled(Frame*, Rune*, Rune*, uchar*, ulong);
+Image	*_frcol(Frame*, Frbox*, Image*);
 void	frtick(Frame*, Point, int);
 void	frinittick(Frame*);
 

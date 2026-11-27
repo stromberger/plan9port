@@ -108,7 +108,7 @@ truncatebox(Frame *f, Frbox *b, int n)	/* drop last n chars; no allocation done 
 		drawerror(f->display, "truncatebox");
 	b->nrune -= n;
 	runeindex(b->ptr, b->nrune)[0] = 0;
-	b->wid = stringwidth(f->font, (char *)b->ptr);
+	b->wid = stringwidth(_frfont(f, b), (char *)b->ptr);
 }
 
 static
@@ -122,7 +122,7 @@ chopbox(Frame *f, Frbox *b, int n)	/* drop first n chars; no allocation done */
 	p = (char*)runeindex(b->ptr, n);
 	memmove((char*)b->ptr, p, strlen(p)+1);
 	b->nrune -= n;
-	b->wid = stringwidth(f->font, (char *)b->ptr);
+	b->wid = stringwidth(_frfont(f, b), (char *)b->ptr);
 }
 
 void
@@ -139,6 +139,8 @@ _frmergebox(Frame *f, int bn)		/* merge bn and bn+1 */
 	Frbox *b;
 
 	b = &f->box[bn];
+	if(b[0].style != b[1].style)
+		drawerror(f->display, "_frmergebox style");
 	_frinsure(f, bn, NBYTE(&b[0])+NBYTE(&b[1])+1);
 	strcpy((char*)runeindex(b[0].ptr, b[0].nrune), (char*)b[1].ptr);
 	b[0].wid += b[1].wid;

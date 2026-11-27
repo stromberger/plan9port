@@ -8,24 +8,30 @@
 #define	TMPSIZE	256
 static Frame		frame;
 
+/* st, if not nil, gives the style of each rune in sp..ep */
 static
 Point
-bxscan(Frame *f, Rune *sp, Rune *ep, Point *ppt)
+bxscan(Frame *f, Rune *sp, Rune *ep, uchar *st, Point *ppt)
 {
-	int w, c, nb, delta, nl, nr, rw;
+	int w, c, nb, delta, nl, nr, rw, sty;
 	Frbox *b;
 	char *s, tmp[TMPSIZE+3];	/* +3 for rune overflow */
 	uchar *p;
+	Rune *sp0;
+	Font *ft;
 
 	frame.r = f->r;
 	frame.b = f->b;
 	frame.font = f->font;
+	frame.styles = f->styles;
+	frame.nstyles = f->nstyles;
 	frame.maxtab = f->maxtab;
 	frame.nbox = 0;
 	frame.nchars = 0;
 	memmove(frame.cols, f->cols, sizeof frame.cols);
 	delta = DELTA;
 	nl = 0;
+	sp0 = sp;
 	for(nb=0; sp<ep && nl<=f->maxlines; nb++,frame.nbox++){
 		if(nb == frame.nalloc){
 			_frgrowbox(&frame, delta);
@@ -33,6 +39,8 @@ bxscan(Frame *f, Rune *sp, Rune *ep, Point *ppt)
 				delta *= 2;
 		}
 		b = &frame.box[nb];
+		sty = st ? st[sp-sp0] : 0;
+		b->style = sty;
 		c = *sp;
 		if(c=='\t' || c=='\n'){
 			b->bc = c;
@@ -47,14 +55,17 @@ bxscan(Frame *f, Rune *sp, Rune *ep, Point *ppt)
 			s = tmp;
 			nr = 0;
 			w = 0;
+			ft = _frfont(&frame, b);
 			while(sp < ep){
 				c = *sp;
 				if(c=='\t' || c=='\n')
 					break;
+				if(st && st[sp-sp0]!=sty)
+					break;
 				rw = runetochar(s, sp);
 				if(s+rw >= tmp+TMPSIZE)
 					break;
-				w += runestringnwidth(frame.font, sp, 1);
+				w += runestringnwidth(ft, sp, 1);
 				sp++;
 				s += rw;
 				nr++;
@@ -62,6 +73,7 @@ bxscan(Frame *f, Rune *sp, Rune *ep, Point *ppt)
 			*s++ = 0;
 			p = _frallocstr(f, s-tmp);
 			b = &frame.box[nb];
+			b->style = sty;
 			b->ptr = p;
 			memmove(p, tmp, s-tmp);
 			b->wid = w;
@@ -97,6 +109,12 @@ chopframe(Frame *f, Point pt, ulong p, int bn)
 void
 frinsert(Frame *f, Rune *sp, Rune *ep, ulong p0)
 {
+	_frinsertstyled(f, sp, ep, nil, p0);
+}
+
+void
+_frinsertstyled(Frame *f, Rune *sp, Rune *ep, uchar *st, ulong p0)
+{
 	Point pt0, pt1, opt0, ppt0, ppt1, pt;
 	Frbox *b;
 	int n, n0, nn0, y;
@@ -117,7 +135,7 @@ frinsert(Frame *f, Rune *sp, Rune *ep, ulong p0)
 	pt0 = _frptofcharnb(f, p0, n0);
 	ppt0 = pt0;
 	opt0 = pt0;
-	pt1 = bxscan(f, sp, ep, &ppt0);
+	pt1 = bxscan(f, sp, ep, st, &ppt0);
 	ppt1 = pt1;
 	if(n0 < f->nbox){
 		_frcklinewrap(f, &pt0, b = &f->box[n0]);	/* for frdrawsel() */
