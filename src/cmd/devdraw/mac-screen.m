@@ -182,6 +182,9 @@ rpc_shutdown(void)
 - (void)clearInput;
 - (void)getmouse:(NSEvent*)e;
 - (void)sendmouse:(NSUInteger)b;
+- (void)sendmouse:(NSUInteger)b at:(NSPoint)p;
+- (NSPoint)mousept;
+- (void)flushb1;
 - (void)resetLastInputRect;
 - (void)enlargeLastInputRect:(NSRect)r;
 @end
@@ -195,6 +198,11 @@ rpc_shutdown(void)
 	BOOL _tapping;
 	NSUInteger _tapFingers;
 	NSUInteger _tapTime;
+	BOOL _forceclick;	// a force click is being treated as button 2
+	BOOL _b1pending;	// button 1 is down but not yet sent (see getmouse)
+	NSUInteger _b1bits;	// what to send for it
+	NSPoint _b1pt;	// and where
+	CGFloat _scrollacc;	// trackpad scroll distance not yet sent, in points
 }
 
 - (id)init
@@ -379,8 +387,12 @@ rpc_setcursor(Client *client, Cursor *c, Cursor2 *c2)
 
 - (void)setcursor:(Cursor*)c cursor2:(Cursor2*)c2 {
 	if(!c) {
-		c = &bigarrow;
-		c2 = &bigarrow2;
+		// The default cursor is the system arrow, which follows the
+		// system's cursor size and colour settings.  Programs' own
+		// cursors (acme's window-moving box, rio's sweep) stay as drawn.
+		self.currentCursor = [NSCursor arrowCursor];
+		[self.win invalidateCursorRectsForView:self];
+		return;
 	}
 
 	NSBitmapImageRep *r, *r2;
@@ -599,17 +611,42 @@ rpc_resizewindow(Client *c, Rectangle r)
 - (void)rightMouseDragged:(NSEvent*)e{ [self getmouse:e];}
 - (void)rightMouseUp:(NSEvent*)e{ [self getmouse:e];}
 
+// Points of trackpad travel per scroll event (one line in acme by default).
+enum { ScrollStep = 10 };
+
+// scrollWheel turns scrolling into button 4 (up) and 5 (down) clicks.
+// A mouse wheel sends one click per notch.  A trackpad sends one click
+// per ScrollStep points of finger travel, including the momentum after
+// the fingers lift, so the text moves with the fingers and a fast swipe
+// goes further than a slow one.  scrollingDeltaY already follows the
+// system's natural scrolling setting.
 - (void)scrollWheel:(NSEvent*)e
 {
 	CGFloat s;
 
 	s = [e scrollingDeltaY];
-	if(s > 0.0f){
+	if(![e hasPreciseScrollingDeltas]){
+		if(s > 0.0f){
+			[self sendmouse:8];
+			[self sendmouse:0];
+		}else if(s < 0.0f){
+			[self sendmouse:16];
+			[self sendmouse:0];
+		}
+		return;
+	}
+	if([e phase] == NSEventPhaseBegan)
+		_scrollacc = 0;
+	_scrollacc += s;
+	while(_scrollacc >= ScrollStep){
 		[self sendmouse:8];
 		[self sendmouse:0];
-	}else if(s < 0.0f){
+		_scrollacc -= ScrollStep;
+	}
+	while(_scrollacc <= -ScrollStep){
 		[self sendmouse:16];
 		[self sendmouse:0];
+		_scrollacc += ScrollStep;
 	}
 }
 
@@ -647,6 +684,7 @@ plan9buttons(void)
 
 	LOG(@"flagsChanged");
 	m = [e modifierFlags];
+	[self flushb1];
 
 	b = plan9buttons();
 	if(b){
@@ -662,8 +700,10 @@ plan9buttons(void)
 		if(m & NSEventModifierFlagShift)
 			b <<= 5;
 		[self sendmouse:b];
-	}else if(m & ~omod & NSEventModifierFlagOption)
-		gfx_keystroke(self.client, Kalt);
+	}
+	// Option alone no longer starts a compose sequence (Kalt): on the Mac,
+	// Option+key types layout characters (Option-7 is | on a German
+	// keyboard), and compose would swallow them.
 
 	omod = m;
 }
@@ -672,6 +712,40 @@ plan9buttons(void)
 {
 	if(fabs([e magnification]) > 0.02)
 		[[self window] toggleFullScreen:nil];
+}
+
+// A force click (pressing harder on a Force Touch trackpad)
+// turns button 1 into button 2 until the button is released,
+// so a trackpad has all three buttons without modifier keys:
+// click is button 1, force click button 2, two-finger click button 3.
+//
+// The light click before it was held back (see getmouse), so normally
+// programs see only button 2 and the selection is left alone: in acme,
+// force clicking inside a selection executes the whole selection.
+- (void)pressureChangeWithEvent:(NSEvent*)e
+{
+	NSUInteger b;
+
+	if(_forceclick || [e stage] < 2 || plan9buttons() != 1)
+		return;
+	_forceclick = YES;
+	gfx_abortcompose(self.client);
+	b = 2;
+	if([e modifierFlags] & NSEventModifierFlagShift)
+		b <<= 5;
+	if(_b1pending)
+		_b1pending = NO;
+	else{
+		// Button 1 was already sent (the click had started dragging):
+		// release it, so programs see a fresh button 2 press.
+		[self sendmouse:0];
+	}
+	[self sendmouse:b];
+}
+
+// Keep the system's force click action (Look Up) from firing.
+- (void)quickLookWithEvent:(NSEvent*)e
+{
 }
 
 - (void)touchesBeganWithEvent:(NSEvent*)e
@@ -716,26 +790,83 @@ plan9buttons(void)
 	b = plan9buttons();
 
 	m = [e modifierFlags];
-	if(b == 1){
-		if(m & NSEventModifierFlagOption){
+	if(b == 0)
+		_forceclick = NO;
+
+	/*
+	 * A plain button 1 press is held back until it is released,
+	 * moves a few pixels, or another button or modifier joins it,
+	 * so that it can still become a force click (button 2) without
+	 * programs having seen a button 1 click first.
+	 */
+	if(_b1pending){
+		if(b==1 && [e type]!=NSEventTypeLeftMouseDragged)
+			return;
+		if(b==1){
+			NSPoint p;
+			CGFloat d;
+
+			p = [self mousept];
+			d = 3*[self.window backingScaleFactor];
+			if(fabs(p.x-_b1pt.x) < d && fabs(p.y-_b1pt.y) < d)
+				return;
+		}
+		[self flushb1];
+	}
+	if(b==1 && !_forceclick && [e type]==NSEventTypeLeftMouseDown
+	&& !(m & (NSEventModifierFlagOption|NSEventModifierFlagCommand|NSEventModifierFlagControl))){
+		_b1pending = YES;
+		_b1bits = 1;
+		if(m & NSEventModifierFlagShift)
+			_b1bits <<= 5;
+		_b1pt = [self mousept];
+		return;
+	}
+
+	if(b == 1 && _forceclick)
+		b = 2;
+	else if(b == 1){
+		// ⌥-click and ⌘-click are button 2; ⌃-click is button 3,
+		// like right-click.
+		if(m & NSEventModifierFlagControl)
+			b = 4;
+		else if(m & (NSEventModifierFlagOption|NSEventModifierFlagCommand)){
 			gfx_abortcompose(self.client);
 			b = 2;
-		}else
-		if(m & NSEventModifierFlagCommand)
-			b = 4;
+		}
 	}
 	if(m & NSEventModifierFlagShift)
 		b <<= 5;
 	[self sendmouse:b];
 }
 
-- (void)sendmouse:(NSUInteger)b
+// mousept returns the mouse position in the client's coordinates.
+- (NSPoint)mousept
 {
 	NSPoint p;
 
 	p = [self.window convertPointToBacking:
 		[self.window mouseLocationOutsideOfEventStream]];
 	p.y = Dy(self.client->mouserect) - p.y;
+	return p;
+}
+
+// flushb1 sends a held-back button 1 press, where it happened.
+- (void)flushb1
+{
+	if(!_b1pending)
+		return;
+	_b1pending = NO;
+	[self sendmouse:_b1bits at:_b1pt];
+}
+
+- (void)sendmouse:(NSUInteger)b
+{
+	[self sendmouse:b at:[self mousept]];
+}
+
+- (void)sendmouse:(NSUInteger)b at:(NSPoint)p
+{
 	// LOG(@"(%g, %g) <- sendmouse(%d)", p.x, p.y, (uint)b);
 	gfx_mousetrack(self.client, p.x, p.y, b, msec());
 	if(b && _lastInputRect.size.width && _lastInputRect.size.height)
@@ -941,6 +1072,13 @@ rpc_setmouse(Client *c, Point p)
 			k += 'A' - 'a';
 		if(' '<=k && k<='~')
 			k += Kcmd;
+	}else if(m & NSEventModifierFlagShift){
+		switch(k){
+		case Kup: k = Kshiftup; break;
+		case Kdown: k = Kshiftdown; break;
+		case Kleft: k = Kshiftleft; break;
+		case Kright: k = Kshiftright; break;
+		}
 	}
 	if(k>0)
 		gfx_keystroke(self.client, k);

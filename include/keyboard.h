@@ -39,7 +39,13 @@ enum {
 	Kesc=	0x1b,
 	Keof=	0x04,
 
-	Kcmd=	0xF100	/* Rune: beginning of Cmd+'a', Cmd+'A', etc on Mac */
+	Kcmd=	0xF100,	/* Rune: beginning of Cmd+'a', Cmd+'A', etc on Mac */
+
+	/* Shift+arrow (local patch; sent by the macOS devdraw) */
+	Kshiftup=	KF|0x40,
+	Kshiftdown=	KF|0x41,
+	Kshiftleft=	KF|0x42,
+	Kshiftright=	KF|0x43
 };
 
 #if defined(__cplusplus)
