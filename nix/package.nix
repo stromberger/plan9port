@@ -127,7 +127,8 @@ stdenv.mkDerivation {
     cp -r . $out/plan9
     cd $out/plan9
     ./INSTALL -c
-    wrapProgram $out/plan9/bin/acme --set-default acmegrammars ${grammarDir}
+    # line numbers off by default here; `acme -n` turns them on
+    wrapProgram $out/plan9/bin/acme --set-default acmegrammars ${grammarDir} --add-flags -N
     runHook postInstall
   '';
 
